@@ -1,0 +1,818 @@
+-- Accounts
+CREATE TABLE accounts (
+  id TEXT NOT NULL PRIMARY KEY,
+  name TEXT NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  opening_balance_cents INTEGER NOT NULL,
+  include_in_projection INTEGER NOT NULL DEFAULT 1,
+  lunchmoney_id TEXT UNIQUE
+);
+
+selectAllAccounts:
+SELECT * FROM accounts
+ORDER BY name;
+
+selectAccountById:
+SELECT * FROM accounts
+WHERE id = ?;
+
+selectAccountByLunchmoneyId:
+SELECT * FROM accounts
+WHERE lunchmoney_id = ?;
+
+insertAccount:
+INSERT INTO accounts(
+  id,
+  name,
+  currency,
+  opening_balance_cents,
+  include_in_projection,
+  lunchmoney_id
+) VALUES (?, ?, ?, ?, ?, ?);
+
+upsertLunchMoneyAccount:
+INSERT INTO accounts(
+  id,
+  name,
+  currency,
+  opening_balance_cents,
+  include_in_projection,
+  lunchmoney_id
+) VALUES (?, ?, ?, ?, 1, ?)
+ON CONFLICT(lunchmoney_id) DO UPDATE SET
+  name = excluded.name,
+  currency = excluded.currency,
+  opening_balance_cents = excluded.opening_balance_cents,
+  include_in_projection = excluded.include_in_projection;
+
+updateAccount:
+UPDATE accounts
+SET name = ?,
+    opening_balance_cents = ?,
+    include_in_projection = ?,
+    lunchmoney_id = ?
+WHERE id = ?;
+
+deleteAccountById:
+DELETE FROM accounts
+WHERE id = ?;
+
+upsertAccountById:
+INSERT INTO accounts(
+  id,
+  name,
+  currency,
+  opening_balance_cents,
+  include_in_projection,
+  lunchmoney_id
+) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+  name = excluded.name,
+  currency = excluded.currency,
+  opening_balance_cents = excluded.opening_balance_cents,
+  include_in_projection = excluded.include_in_projection,
+  lunchmoney_id = excluded.lunchmoney_id;
+
+deleteAccount:
+DELETE FROM accounts WHERE id = ?;
+
+-- Bills
+CREATE TABLE bills (
+  id TEXT NOT NULL PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  amount_type TEXT NOT NULL, -- FIXED | VARIABLE
+  default_amount_cents INTEGER NOT NULL,
+
+  -- Recurrence
+  schedule_type TEXT NOT NULL DEFAULT 'MONTHLY', -- MONTHLY | WEEKLY | BIWEEKLY
+  schedule_start_date TEXT, -- YYYY-MM-DD (anchor for weekly/biweekly)
+  due_day_of_week INTEGER,  -- Sunday=0..Saturday=6 (for weekly/biweekly)
+
+  -- Monthly schedule
+  due_day_of_month INTEGER NOT NULL,
+
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+selectBillsByAccount:
+SELECT * FROM bills
+WHERE account_id = ?
+ORDER BY name;
+
+selectBillById:
+SELECT * FROM bills
+WHERE id = ?
+LIMIT 1;
+
+selectAllBills:
+SELECT * FROM bills
+ORDER BY name;
+
+insertBill:
+INSERT INTO bills(
+  id,
+  account_id,
+  name,
+  amount_type,
+  default_amount_cents,
+  schedule_type,
+  schedule_start_date,
+  due_day_of_week,
+  due_day_of_month,
+  active
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateBill:
+UPDATE bills
+SET account_id = ?,
+    name = ?,
+    amount_type = ?,
+    default_amount_cents = ?,
+    schedule_type = ?,
+    schedule_start_date = ?,
+    due_day_of_week = ?,
+    due_day_of_month = ?,
+    active = ?
+WHERE id = ?;
+
+deleteBill:
+DELETE FROM bills WHERE id = ?;
+
+deleteAllBills:
+DELETE FROM bills;
+
+CREATE TABLE bill_overrides (
+  bill_id TEXT NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+  date TEXT NOT NULL, -- YYYY-MM-DD
+  amount_cents INTEGER NOT NULL,
+  PRIMARY KEY (bill_id, date)
+);
+
+upsertBillOverride:
+INSERT INTO bill_overrides(bill_id, date, amount_cents)
+VALUES (?, ?, ?)
+ON CONFLICT(bill_id, date) DO UPDATE SET amount_cents = excluded.amount_cents;
+
+selectBillOverridesInRange:
+SELECT * FROM bill_overrides
+WHERE date >= ? AND date <= ?;
+
+selectAllBillOverrides:
+SELECT * FROM bill_overrides
+ORDER BY date ASC;
+
+deleteAllBillOverrides:
+DELETE FROM bill_overrides;
+
+-- Planned income
+CREATE TABLE income_events (
+  id TEXT NOT NULL PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  amount_type TEXT NOT NULL, -- FIXED | VARIABLE
+  default_amount_cents INTEGER NOT NULL,
+
+  -- Recurrence
+  schedule_type TEXT NOT NULL DEFAULT 'MONTHLY', -- MONTHLY | WEEKLY | BIWEEKLY
+  schedule_start_date TEXT, -- YYYY-MM-DD (anchor for weekly/biweekly)
+  due_day_of_week INTEGER,  -- Sunday=0..Saturday=6 (for weekly/biweekly)
+
+  -- Monthly schedule
+  due_day_of_month INTEGER NOT NULL,
+
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+selectIncomeByAccount:
+SELECT * FROM income_events
+WHERE account_id = ?
+ORDER BY name;
+
+selectIncomeById:
+SELECT * FROM income_events
+WHERE id = ?
+LIMIT 1;
+
+selectAllIncome:
+SELECT * FROM income_events
+ORDER BY name;
+
+insertIncome:
+INSERT INTO income_events(
+  id,
+  account_id,
+  name,
+  amount_type,
+  default_amount_cents,
+  schedule_type,
+  schedule_start_date,
+  due_day_of_week,
+  due_day_of_month,
+  active
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateIncome:
+UPDATE income_events
+SET account_id = ?,
+    name = ?,
+    amount_type = ?,
+    default_amount_cents = ?,
+    schedule_type = ?,
+    schedule_start_date = ?,
+    due_day_of_week = ?,
+    due_day_of_month = ?,
+    active = ?
+WHERE id = ?;
+
+deleteIncome:
+DELETE FROM income_events WHERE id = ?;
+
+deleteAllIncome:
+DELETE FROM income_events;
+
+CREATE TABLE income_overrides (
+  income_id TEXT NOT NULL REFERENCES income_events(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  PRIMARY KEY (income_id, date)
+);
+
+upsertIncomeOverride:
+INSERT INTO income_overrides(income_id, date, amount_cents)
+VALUES (?, ?, ?)
+ON CONFLICT(income_id, date) DO UPDATE SET amount_cents = excluded.amount_cents;
+
+selectIncomeOverridesInRange:
+SELECT * FROM income_overrides
+WHERE date >= ? AND date <= ?;
+
+selectAllIncomeOverrides:
+SELECT * FROM income_overrides
+ORDER BY date ASC;
+
+deleteAllIncomeOverrides:
+DELETE FROM income_overrides;
+
+-- Planned one-off expenses (future)
+CREATE TABLE planned_expenses (
+  id TEXT NOT NULL PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  date TEXT NOT NULL, -- YYYY-MM-DD
+  description TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL, -- store as positive cents; applied as negative in projection
+  notes TEXT,
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+selectPlannedExpensesFrom:
+SELECT * FROM planned_expenses
+WHERE date >= ? AND active != 0
+ORDER BY date ASC;
+
+selectPlannedExpensesInRange:
+SELECT * FROM planned_expenses
+WHERE date >= ? AND date <= ? AND active != 0
+ORDER BY date ASC;
+
+selectAllPlannedExpenses:
+SELECT * FROM planned_expenses
+ORDER BY date ASC;
+
+deleteAllPlannedExpenses:
+DELETE FROM planned_expenses;
+
+insertPlannedExpense:
+INSERT INTO planned_expenses(
+  id,
+  account_id,
+  date,
+  description,
+  amount_cents,
+  notes,
+  active
+) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+updatePlannedExpense:
+UPDATE planned_expenses
+SET account_id = ?,
+    date = ?,
+    description = ?,
+    amount_cents = ?,
+    notes = ?,
+    active = ?
+WHERE id = ?;
+
+deletePlannedExpense:
+DELETE FROM planned_expenses WHERE id = ?;
+
+-- Planned one-off income (future)
+CREATE TABLE planned_income (
+  id TEXT NOT NULL PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  date TEXT NOT NULL, -- YYYY-MM-DD
+  description TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL, -- positive cents
+  notes TEXT,
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+selectPlannedIncomeFrom:
+SELECT * FROM planned_income
+WHERE date >= ? AND active != 0
+ORDER BY date ASC;
+
+selectPlannedIncomeInRange:
+SELECT * FROM planned_income
+WHERE date >= ? AND date <= ? AND active != 0
+ORDER BY date ASC;
+
+selectAllPlannedIncome:
+SELECT * FROM planned_income
+ORDER BY date ASC;
+
+deleteAllPlannedIncome:
+DELETE FROM planned_income;
+
+insertPlannedIncome:
+INSERT INTO planned_income(
+  id,
+  account_id,
+  date,
+  description,
+  amount_cents,
+  notes,
+  active
+) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+updatePlannedIncome:
+UPDATE planned_income
+SET account_id = ?,
+    date = ?,
+    description = ?,
+    amount_cents = ?,
+    notes = ?,
+    active = ?
+WHERE id = ?;
+
+deletePlannedIncome:
+DELETE FROM planned_income WHERE id = ?;
+
+-- Transactions (actuals)
+CREATE TABLE transactions (
+  id TEXT NOT NULL PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL, -- inflow positive, outflow negative
+  payee TEXT,
+  notes TEXT,
+  tags_csv TEXT, -- comma-separated (lowercased) tags
+  source TEXT NOT NULL, -- MANUAL | LUNCHMONEY
+  lunchmoney_id TEXT UNIQUE
+);
+
+selectTransactionsInRange:
+SELECT * FROM transactions
+WHERE date >= ? AND date <= ?
+  AND account_id = ?
+ORDER BY date ASC;
+
+selectTransactionsInRangeAllAccounts:
+SELECT * FROM transactions
+WHERE date >= ? AND date <= ?
+ORDER BY date ASC;
+
+selectRecentTransactionsAllAccounts:
+SELECT * FROM transactions
+ORDER BY date DESC, id DESC
+LIMIT ?;
+
+selectRecentTransactionsByAccount:
+SELECT * FROM transactions
+WHERE account_id = ?
+ORDER BY date DESC, id DESC
+LIMIT ?;
+
+selectTransactionByLunchmoneyId:
+SELECT * FROM transactions
+WHERE lunchmoney_id = ?
+LIMIT 1;
+
+updateLunchMoneyTransactionById:
+UPDATE transactions
+SET account_id = ?,
+    date = ?,
+    amount_cents = ?,
+    payee = ?,
+    notes = ?,
+    source = 'LUNCHMONEY',
+    lunchmoney_id = ?
+WHERE id = ?;
+
+insertTransaction:
+INSERT INTO transactions(
+  id,
+  account_id,
+  date,
+  amount_cents,
+  payee,
+  notes,
+  tags_csv,
+  source,
+  lunchmoney_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateTransaction:
+UPDATE transactions
+SET account_id = ?,
+    date = ?,
+    amount_cents = ?,
+    payee = ?,
+    notes = ?,
+    tags_csv = ?
+WHERE id = ?;
+
+upsertLunchMoneyTransaction:
+INSERT INTO transactions(
+  id,
+  account_id,
+  date,
+  amount_cents,
+  payee,
+  notes,
+  tags_csv,
+  source,
+  lunchmoney_id
+) VALUES (?, ?, ?, ?, ?, ?, NULL, 'LUNCHMONEY', ?)
+ON CONFLICT(lunchmoney_id) DO UPDATE SET
+  account_id = excluded.account_id,
+  date = excluded.date,
+  amount_cents = excluded.amount_cents,
+  payee = excluded.payee,
+  notes = excluded.notes;
+
+selectTransactionById:
+SELECT * FROM transactions
+WHERE id = ?
+LIMIT 1;
+
+-- Link actual transactions to scheduled bill/income occurrences so projections can avoid double-counting.
+CREATE TABLE transaction_recurring_links (
+  id TEXT NOT NULL PRIMARY KEY,
+  transaction_id TEXT NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, -- BILL | INCOME
+  recurring_id TEXT NOT NULL, -- bill.id or income_events.id depending on kind
+  occurrence_date TEXT NOT NULL, -- the scheduled occurrence date (YYYY-MM-DD)
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  created_by TEXT NOT NULL DEFAULT 'AUTO', -- AUTO | MANUAL
+  reviewed INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(transaction_id),
+  UNIQUE(kind, recurring_id, occurrence_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_trl_occurrence_date ON transaction_recurring_links(occurrence_date);
+CREATE INDEX IF NOT EXISTS idx_trl_txn ON transaction_recurring_links(transaction_id);
+CREATE INDEX IF NOT EXISTS idx_trl_recurring ON transaction_recurring_links(kind, recurring_id);
+
+selectTransactionRecurringLinksInRange:
+SELECT * FROM transaction_recurring_links
+WHERE occurrence_date >= ? AND occurrence_date <= ?
+ORDER BY occurrence_date ASC;
+
+selectTransactionRecurringLinkByTransactionId:
+SELECT * FROM transaction_recurring_links
+WHERE transaction_id = ?
+LIMIT 1;
+
+selectAllTransactionRecurringLinks:
+SELECT * FROM transaction_recurring_links
+ORDER BY created_at ASC;
+
+deleteAllTransactionRecurringLinks:
+DELETE FROM transaction_recurring_links;
+
+insertTransactionRecurringLink:
+INSERT INTO transaction_recurring_links(
+  id,
+  transaction_id,
+  kind,
+  recurring_id,
+  occurrence_date
+) VALUES (?, ?, ?, ?, ?);
+
+insertTransactionRecurringLinkWithMeta:
+INSERT INTO transaction_recurring_links(
+  id,
+  transaction_id,
+  kind,
+  recurring_id,
+  occurrence_date,
+  created_by,
+  reviewed
+) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+markTransactionRecurringLinkReviewed:
+UPDATE transaction_recurring_links
+SET reviewed = 1
+WHERE transaction_id = ?;
+
+selectAutoUnreviewedLinksAllAccounts:
+SELECT
+  trl.id AS link_id,
+  trl.transaction_id,
+  trl.kind,
+  trl.recurring_id,
+  trl.occurrence_date,
+  trl.created_at,
+  trl.created_by,
+  trl.reviewed,
+  t.account_id AS txn_account_id,
+  t.date AS txn_date,
+  t.amount_cents,
+  t.payee,
+  t.notes,
+  t.source,
+  COALESCE(b.name, ie.name) AS recurring_name
+FROM transaction_recurring_links trl
+JOIN transactions t ON t.id = trl.transaction_id
+LEFT JOIN bills b ON trl.kind = 'BILL' AND b.id = trl.recurring_id
+LEFT JOIN income_events ie ON trl.kind = 'INCOME' AND ie.id = trl.recurring_id
+WHERE trl.created_by = 'AUTO' AND trl.reviewed = 0
+ORDER BY t.date DESC, trl.created_at DESC
+LIMIT ?;
+
+selectAutoUnreviewedLinksByAccount:
+SELECT
+  trl.id AS link_id,
+  trl.transaction_id,
+  trl.kind,
+  trl.recurring_id,
+  trl.occurrence_date,
+  trl.created_at,
+  trl.created_by,
+  trl.reviewed,
+  t.account_id AS txn_account_id,
+  t.date AS txn_date,
+  t.amount_cents,
+  t.payee,
+  t.notes,
+  t.source,
+  COALESCE(b.name, ie.name) AS recurring_name
+FROM transaction_recurring_links trl
+JOIN transactions t ON t.id = trl.transaction_id
+LEFT JOIN bills b ON trl.kind = 'BILL' AND b.id = trl.recurring_id
+LEFT JOIN income_events ie ON trl.kind = 'INCOME' AND ie.id = trl.recurring_id
+WHERE trl.created_by = 'AUTO' AND trl.reviewed = 0 AND t.account_id = ?
+ORDER BY t.date DESC, trl.created_at DESC
+LIMIT ?;
+
+deleteTransactionRecurringLinkByTransactionId:
+DELETE FROM transaction_recurring_links
+WHERE transaction_id = ?;
+
+-- Optional matching rules to auto-link imported/synced transactions to bills/income.
+CREATE TABLE recurring_match_rules (
+  id TEXT NOT NULL PRIMARY KEY,
+  kind TEXT NOT NULL, -- BILL | INCOME
+  recurring_id TEXT NOT NULL, -- bill.id or income_events.id
+  keywords_csv TEXT, -- comma-separated tokens
+  window_days INTEGER NOT NULL DEFAULT 3,
+  amount_tolerance_cents INTEGER NOT NULL DEFAULT 0,
+  amount_tolerance_bps INTEGER NOT NULL DEFAULT 0, -- 100 bps = 1%
+  enabled INTEGER NOT NULL DEFAULT 1,
+  UNIQUE(kind, recurring_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_rmr_kind_recurring ON recurring_match_rules(kind, recurring_id);
+
+selectRecurringMatchRule:
+SELECT * FROM recurring_match_rules
+WHERE kind = ? AND recurring_id = ?
+LIMIT 1;
+
+selectAllRecurringMatchRules:
+SELECT * FROM recurring_match_rules
+ORDER BY kind, recurring_id;
+
+upsertRecurringMatchRule:
+INSERT INTO recurring_match_rules(
+  id,
+  kind,
+  recurring_id,
+  keywords_csv,
+  window_days,
+  amount_tolerance_cents,
+  amount_tolerance_bps,
+  enabled
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(kind, recurring_id) DO UPDATE SET
+  keywords_csv = excluded.keywords_csv,
+  window_days = excluded.window_days,
+  amount_tolerance_cents = excluded.amount_tolerance_cents,
+  amount_tolerance_bps = excluded.amount_tolerance_bps,
+  enabled = excluded.enabled;
+
+deleteRecurringMatchRule:
+DELETE FROM recurring_match_rules
+WHERE kind = ? AND recurring_id = ?;
+
+deleteAllRecurringMatchRules:
+DELETE FROM recurring_match_rules;
+
+-- Allow overriding each scheduled goal payment amount.
+CREATE TABLE goal_payment_overrides (
+  goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  PRIMARY KEY(goal_id, date)
+);
+
+selectGoalPaymentOverridesInRange:
+SELECT * FROM goal_payment_overrides
+WHERE date >= ? AND date <= ?
+ORDER BY date ASC;
+
+selectAllGoalPaymentOverrides:
+SELECT * FROM goal_payment_overrides
+ORDER BY date ASC;
+
+deleteAllGoalPaymentOverrides:
+DELETE FROM goal_payment_overrides;
+
+upsertGoalPaymentOverride:
+INSERT INTO goal_payment_overrides(goal_id, date, amount_cents)
+VALUES (?, ?, ?)
+ON CONFLICT(goal_id, date) DO UPDATE SET amount_cents = excluded.amount_cents;
+
+deleteGoalPaymentOverride:
+DELETE FROM goal_payment_overrides
+WHERE goal_id = ? AND date = ?;
+
+-- Scenarios
+CREATE TABLE scenarios (
+  id TEXT NOT NULL PRIMARY KEY,
+  name TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1
+);
+
+selectAllScenarios:
+SELECT * FROM scenarios
+ORDER BY name;
+
+selectScenarioById:
+SELECT * FROM scenarios
+WHERE id = ?;
+
+insertScenario:
+INSERT INTO scenarios(id, name, enabled)
+VALUES (?, ?, ?);
+
+upsertScenario:
+INSERT INTO scenarios(id, name, enabled)
+VALUES (?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+  name = excluded.name,
+  enabled = excluded.enabled;
+
+updateScenario:
+UPDATE scenarios
+SET name = ?, enabled = ?
+WHERE id = ?;
+
+CREATE TABLE scenario_adjustments (
+  id TEXT NOT NULL PRIMARY KEY,
+  scenario_id TEXT NOT NULL REFERENCES scenarios(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  description TEXT
+);
+
+selectAdjustmentsInRange:
+SELECT * FROM scenario_adjustments
+WHERE date >= ? AND date <= ?
+  AND scenario_id = ?
+  AND account_id = ?
+ORDER BY date ASC;
+
+selectAdjustmentsInRangeAllAccounts:
+SELECT * FROM scenario_adjustments
+WHERE date >= ? AND date <= ?
+  AND scenario_id = ?
+ORDER BY date ASC;
+
+insertAdjustment:
+INSERT INTO scenario_adjustments(
+  id,
+  scenario_id,
+  account_id,
+  date,
+  amount_cents,
+  description
+) VALUES (?, ?, ?, ?, ?, ?);
+
+updateAdjustment:
+UPDATE scenario_adjustments
+SET account_id = ?,
+    date = ?,
+    amount_cents = ?,
+    description = ?
+WHERE id = ?;
+
+deleteAdjustment:
+DELETE FROM scenario_adjustments WHERE id = ?;
+
+selectAllScenarioAdjustments:
+SELECT * FROM scenario_adjustments
+ORDER BY date ASC;
+
+deleteAllScenarioAdjustments:
+DELETE FROM scenario_adjustments;
+
+deleteAllScenarios:
+DELETE FROM scenarios;
+
+-- Goals
+CREATE TABLE goals (
+  id TEXT NOT NULL PRIMARY KEY,
+  goal_account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  funding_account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+
+  start_date TEXT NOT NULL, -- YYYY-MM-DD
+
+  schedule_type TEXT NOT NULL, -- WEEKLY | BIWEEKLY | MONTHLY
+  day_of_week INTEGER, -- 0..6 (Sun..Sat) for WEEKLY/BIWEEKLY
+  day_of_month INTEGER, -- 1..31 for MONTHLY
+
+  mode TEXT NOT NULL, -- FIXED | TARGET
+  fixed_amount_cents INTEGER, -- for FIXED
+  target_amount_cents INTEGER, -- for TARGET
+  target_date TEXT, -- YYYY-MM-DD for TARGET
+
+  auto_stop INTEGER NOT NULL DEFAULT 1,
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+selectAllGoals:
+SELECT * FROM goals
+ORDER BY id;
+
+insertGoal:
+INSERT INTO goals(
+  id,
+  goal_account_id,
+  funding_account_id,
+  start_date,
+  schedule_type,
+  day_of_week,
+  day_of_month,
+  mode,
+  fixed_amount_cents,
+  target_amount_cents,
+  target_date,
+  auto_stop,
+  active
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateGoal:
+UPDATE goals
+SET goal_account_id = ?,
+    funding_account_id = ?,
+    start_date = ?,
+    schedule_type = ?,
+    day_of_week = ?,
+    day_of_month = ?,
+    mode = ?,
+    fixed_amount_cents = ?,
+    target_amount_cents = ?,
+    target_date = ?,
+    auto_stop = ?,
+    active = ?
+WHERE id = ?;
+
+deleteGoal:
+DELETE FROM goals WHERE id = ?;
+
+deleteAllGoals:
+DELETE FROM goals;
+
+-- Sync state (non-secret)
+CREATE TABLE sync_state (
+  key TEXT NOT NULL PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+setSyncState:
+INSERT INTO sync_state(key, value)
+VALUES (?, ?)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+
+getSyncState:
+SELECT value FROM sync_state WHERE key = ?;
+
+selectAllSyncState:
+SELECT * FROM sync_state
+ORDER BY key;
+
+deleteSyncState:
+DELETE FROM sync_state WHERE key = ?;
